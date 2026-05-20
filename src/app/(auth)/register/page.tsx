@@ -1,111 +1,113 @@
-'use client';
-
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ArrowRight, ArrowLeft } from 'lucide-react';
-import { Button, Card, Input } from '@/components/ui';
-
-const STEPS = [
-  { id: 1, title: 'Account' },
-  { id: 2, title: 'Wallet' },
-  { id: 3, title: 'Scan' },
-];
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Eye, EyeOff } from "lucide-react";
+import { useAuthStore } from "@/store";
+import { registerSchema, type RegisterInput } from "@/lib/utils";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { Card } from "@/components/ui/Card";
+import { useToast } from "@/components/ui/Toast";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  const { register: registerUser, isLoading, error, clearError } = useAuthStore();
+  const { toast } = useToast();
+  const [showPassword, setShowPassword] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
+
+  const onSubmit = async (data: RegisterInput) => {
+    clearError();
+    try {
+      await registerUser({
+        email: data.email,
+        password: data.password,
+        display_name: data.display_name,
+      });
+      toast("Account created! Welcome to KTC.", "success");
+      router.push("/feed");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Registration failed", "error");
+    }
+  };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Header */}
-      <div className="p-6">
-        <h1 className="text-3xl font-bold text-center mb-2">
-          <span className="text-coral">KTC</span>
-        </h1>
-        <p className="text-center text-dark/60 text-sm">Instagram&apos;s Crypto Twin</p>
-      </div>
+    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+      <Card className="w-full max-w-md p-8">
+        <h1 className="text-2xl font-semibold text-text-primary mb-2">Create account</h1>
+        <p className="text-text-secondary text-sm mb-6">
+          Start tracking your savings with friends
+        </p>
 
-      {/* Progress */}
-      <div className="px-6 mb-6">
-        <div className="flex items-center gap-2">
-          {STEPS.map((s, i) => (
-            <div key={s.id} className="flex-1 flex items-center">
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold ${
-                step >= s.id ? 'bg-coral text-white' : 'bg-gray-100 text-dark/40'
-              }`}>
-                {s.id}
-              </div>
-              {i < STEPS.length - 1 && (
-                <div className={`flex-1 h-0.5 mx-2 ${step > s.id ? 'bg-coral' : 'bg-gray-100'}`} />
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="flex justify-between mt-2 text-xs text-dark/40">
-          <span>Account</span>
-          <span>Wallet</span>
-          <span>Scan</span>
-        </div>
-      </div>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <div>
+            <label className="text-sm text-text-secondary mb-1 block">Display name</label>
+            <Input
+              {...register("display_name")}
+              type="text"
+              placeholder="Your name"
+              className="bg-surface-raised border-border"
+            />
+            {errors.display_name && (
+              <p className="text-coral text-xs mt-1">{errors.display_name.message}</p>
+            )}
+          </div>
 
-      {/* Form */}
-      <div className="flex-1 px-6 pb-6">
-        <Card className="p-6 h-full">
-          {step === 1 && (
-            <div className="space-y-4">
-              <h2 className="text-xl font-bold">Create your account</h2>
-              <Input type="text" placeholder="Username" />
-              <Input type="email" placeholder="Email" />
-              <Input type="password" placeholder="Password" />
-              <Button className="w-full" onClick={() => setStep(2)}>
-                Next
-                <ArrowRight className="h-4 w-4 ml-2" />
-              </Button>
-            </div>
-          )}
+          <div>
+            <label className="text-sm text-text-secondary mb-1 block">Email</label>
+            <Input
+              {...register("email")}
+              type="email"
+              placeholder="you@example.com"
+              className="bg-surface-raised border-border"
+            />
+            {errors.email && (
+              <p className="text-coral text-xs mt-1">{errors.email.message}</p>
+            )}
+          </div>
 
-          {step === 2 && (
-            <div className="space-y-4">
-              <h2 className="text-xl font-bold">Connect wallet</h2>
-              <p className="text-sm text-dark/60">Link a crypto wallet to invest your savings</p>
-              <div className="space-y-2">
-                <Button variant="outline" className="w-full justify-start">Phantom</Button>
-                <Button variant="outline" className="w-full justify-start">MetaMask</Button>
-                <Button variant="outline" className="w-full justify-start">Coinbase</Button>
-              </div>
-              <div className="flex gap-2 mt-4">
-                <Button variant="ghost" onClick={() => setStep(1)}>
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back
-                </Button>
-                <Button className="flex-1" onClick={() => setStep(3)}>
-                  Next
-                  <ArrowRight className="h-4 w-4 ml-2" />
-                </Button>
-              </div>
+          <div>
+            <label className="text-sm text-text-secondary mb-1 block">Password</label>
+            <div className="relative">
+              <Input
+                {...register("password")}
+                type={showPassword ? "text" : "password"}
+                placeholder="Min 8 chars, 1 upper, 1 number"
+                className="bg-surface-raised border-border pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary"
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
-          )}
+            {errors.password && (
+              <p className="text-coral text-xs mt-1">{errors.password.message}</p>
+            )}
+          </div>
 
-          {step === 3 && (
-            <div className="space-y-4">
-              <h2 className="text-xl font-bold">Scan your first receipt</h2>
-              <p className="text-sm text-dark/60">Take a photo of any grocery receipt to get started</p>
-              <div className="aspect-square bg-coral/10 rounded-xl flex items-center justify-center">
-                <span className="text-6xl">📷</span>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="ghost" onClick={() => setStep(2)}>
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back
-                </Button>
-                <Button className="flex-1" onClick={() => router.push('/feed')}>
-                  Start Saving
-                </Button>
-              </div>
-            </div>
-          )}
-        </Card>
-      </div>
+          <Button type="submit" disabled={isLoading} className="w-full">
+            {isLoading ? "Creating account..." : "Create account"}
+          </Button>
+        </form>
+
+        <p className="text-text-secondary text-sm text-center mt-6">
+          Already have an account?{" "}
+          <Link href="/login" className="text-teal hover:underline">
+            Sign in
+          </Link>
+        </p>
+      </Card>
     </div>
   );
 }
