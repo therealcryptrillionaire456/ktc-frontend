@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap');
+
+:root {
+  --coral: #FF6B6B;
+  --yellow: #FFD166;
+  --teal: #06D6A0;
+  --blue: #118AB2;
+  --dark: #212529;
+  --light: #F8F9FA;
+}
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background-color: var(--light);
+  color: var(--dark);
+}
