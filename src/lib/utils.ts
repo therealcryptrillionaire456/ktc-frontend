@@ -35,3 +35,33 @@ export function calculateSavingsPercent(original: number, saved: number): number
   if (original === 0) return 0;
   return Math.round((saved / original) * 100);
 }
+
+import { z } from "zod";
+
+export const loginSchema = z.object({
+  email: z.string().email("Please enter a valid email"),
+  password: z.string().min(1, "Password is required"),
+});
+
+export const registerSchema = z.object({
+  email: z.string().email("Please enter a valid email"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .regex(/[A-Z]/, "Password must contain an uppercase letter")
+    .regex(/[0-9]/, "Password must contain a number"),
+  display_name: z
+    .string()
+    .min(2, "Name must be at least 2 characters")
+    .max(30, "Name must be 30 characters or less"),
+});
+
+export const postSchema = z.object({
+  type: z.enum(["purchase_intent", "receipt_share", "goal_share"]),
+  content: z.string().min(1).max(500, "Post must be 500 characters or less"),
+  metadata: z.record(z.unknown()).optional(),
+});
+
+export type LoginInput = z.infer<typeof loginSchema>;
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type PostInput = z.infer<typeof postSchema>;
