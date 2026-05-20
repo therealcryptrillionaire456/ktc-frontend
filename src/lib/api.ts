@@ -1,101 +1,173 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8765';
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8765";
 
-export interface ReceiptItem {
-  name: string;
-  brand?: string;
-  quantity: number;
-  price: number;
-  unit_price: number;
+// Types
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  avatar_url?: string;
+  bio?: string;
+  created_at?: string;
 }
 
-export interface ReceiptResult {
-  status: 'success' | 'error';
-  receipt_id: string;
-  items: ReceiptItem[];
-  total: number;
-  item_count: number;
-  message: string;
+export interface AuthResponse {
+  access_token: string;
+  refresh_token: string;
+  user: User;
 }
 
-export interface PriceComparison {
-  item_name: string;
-  current_price: number;
-  cheaper_price: number;
-  store: string;
-  savings: number;
-  distance_miles: number;
-}
-
-export interface PriceComparisonResult {
-  status: 'success' | 'error';
-  comparisons: PriceComparison[];
-  total_potential_savings: number;
-  comparison_count: number;
-}
-
-export interface InvestmentResult {
-  status: string;
-  investment_id: string;
-  amount_usd: number;
-  crypto_asset: string;
-  queue_paths?: string[];
-  review_required?: boolean;
-}
-
-export interface UserStats {
-  status: 'success' | 'error';
+export interface Post {
+  id: string;
   user_id: string;
-  stats: {
-    total_receipts: number;
-    total_savings: number;
-    total_invested: number;
-    crypto_balance: number;
-    crypto_asset: string;
-    estimated_value: number;
-    last_investment: string;
-  };
+  type: "purchase_intent" | "receipt_share" | "goal_share";
+  content: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  likes_count?: number;
+  comments_count?: number;
+  is_liked?: boolean;
+  is_saved?: boolean;
+  user?: User;
 }
 
-async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${endpoint}`, {
+export interface FeedResponse {
+  posts: Post[];
+  page: number;
+  has_more: boolean;
+}
+
+export interface SavingsStats {
+  total_saved: number;
+  total_invested: number;
+  receipt_count: number;
+  total_spent: number;
+}
+
+// Internal token storage (in-memory, not localStorage for security)
+let accessToken: string | null = null;
+let refreshToken: string | null = null;
+
+export function setTokens(access: string, refresh: string) {
+  accessToken = access;
+  refreshToken = refresh;
+}
+
+export function clearTokens() {
+  accessToken = null;
+  refreshToken = null;
+}
+
+export function getAccessToken() {
+  return accessToken;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((options.headers as Record<string, string>) || {}),
+  };
+
+  if (accessToken) {
+    headers["Authorization"] = `Bearer ${accessToken}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
+    headers,
+    credentials: "include",
   });
 
+  if (res.status === 401 && refreshToken) {
+    // Attempt refresh
+    const refreshRes = await fetch(`${API_BASE}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (refreshRes.ok) {
+      const data = await refreshRes.json();
+      accessToken = data.access_token;
+      headers["Authorization"] = `Bearer ${accessToken}`;
+      // Retry original request
+      const retryRes = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      if (!retryRes.ok) {
+        throw new Error(`HTTP ${retryRes.status}`);
+      }
+      return retryRes.json();
+    } else {
+      clearTokens();
+      if (typeof window !== "undefined") {
+        window.location.href = "/login";
+      }
+      throw new Error("Session expired");
+    }
+  }
+
   if (!res.ok) {
-    throw new Error(`API error: ${res.status}`);
+    const error = await res.json().catch(() => ({ error: "Request failed" }));
+    throw new Error(error.error || `HTTP ${res.status}`);
   }
 
   return res.json();
 }
 
+// Auth
 export const api = {
-  health: () => fetchAPI<{ status: string; timestamp: string }>('/health'),
+  auth: {
+    register: (data: { email: string; password: string; display_name?: string }) =>
+      request<AuthResponse>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
 
-  processReceipt: (data: { user_id: string; store_name: string; receipt_image?: string }) =>
-    fetchAPI<ReceiptResult>('/api/receipts/process', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    login: (data: { email: string; password: string }) =>
+      request<AuthResponse>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
 
-  comparePrices: (data: { user_id: string; items: { name: string; price: number }[]; location?: { zipcode: string } }) =>
-    fetchAPI<PriceComparisonResult>('/api/prices/compare', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    me: () => request<User>("/api/auth/me"),
 
-  createInvestment: (data: { user_id: string; amount: number; receipt_id?: string; asset?: string }) =>
-    fetchAPI<{ status: string; message: string; routing: InvestmentResult }>('/api/investments/create', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    refresh: () =>
+      request<{ access_token: string }>("/api/auth/refresh", {
+        method: "POST",
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      }),
 
-  getUserStats: (userId: string) =>
-    fetchAPI<UserStats>(`/api/users/${userId}/stats`),
+    logout: () =>
+      request<{ message: string }>("/api/auth/logout", { method: "POST" }),
+  },
 
-  getAgentHealth: () =>
-    fetchAPI<{ status: string; agent_id: string; capabilities: string[] }>('/api/agent/health'),
+  feed: {
+    list: (page = 1) =>
+      request<FeedResponse>(`/api/feed?page=${page}&limit=20`),
+
+    createPost: (data: {
+      type: string;
+      content: string;
+      metadata?: Record<string, unknown>;
+    }) =>
+      request<{ id: string; message: string }>("/api/posts", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+
+    likePost: (postId: string) =>
+      request<{ message: string }>(`/api/posts/${postId}/like`, {
+        method: "POST",
+      }),
+
+    savePost: (postId: string) =>
+      request<{ message: string }>(`/api/posts/${postId}/save`, {
+        method: "POST",
+      }),
+  },
+
+  savings: {
+    stats: () => request<SavingsStats>("/api/savings/stats"),
+  },
 };
