@@ -1,81 +1,54 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Badge } from '@/components/ui';
-import { formatCurrency, formatRelativeTime } from '@/lib/utils';
-import { Heart, MessageCircle, Bookmark, Share2 } from 'lucide-react';
+import { useToast } from '@/components/ui/Toast';
+import { formatRelativeTime } from '@/lib/utils';
+import { Heart, MessageCircle, Bookmark, Share2, Send } from 'lucide-react';
 
-const MOCK_POSTS = [
-  {
-    id: '1',
-    user: { id: '1', username: 'sarah_saves', avatar: '', bio: '', email: '', total_savings: 0, total_invested: 0, followers_count: 234, following_count: 156, wallet_address: '' },
-    images: ['https://images.unsplash.com/photo-1542838132-92c53300491e?w=400'],
-    caption: 'Saved $12.50 at Whole Foods today! The organic milk was way cheaper here. #savings #groceryshopping',
-    original_price: 24.99,
-    saved_price: 12.49,
-    savings: 12.50,
-    crypto_earned: 0.0075,
-    store_name: 'Whole Foods',
-    location: 'Brooklyn, NY',
-    likes: 47,
-    comments: 12,
-    saves: 23,
-    is_liked: false,
-    is_saved: false,
-    created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-  },
-  {
-    id: '2',
-    user: { id: '2', username: 'mike_investor', avatar: '', bio: '', email: '', total_savings: 0, total_invested: 0, followers_count: 892, following_count: 234, wallet_address: '' },
-    images: ['https://images.unsplash.com/photo-1604719312566-8912e9227c6a?w=400'],
-    caption: 'Trader Joe\'s haul! Another $8.23 saved and invested. My crypto is growing! #traderjoes #investing',
-    original_price: 45.67,
-    saved_price: 37.44,
-    savings: 8.23,
-    crypto_earned: 0.0049,
-    store_name: 'Trader Joe\'s',
-    location: 'Austin, TX',
-    likes: 124,
-    comments: 34,
-    saves: 67,
-    is_liked: true,
-    is_saved: false,
-    created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-  },
-  {
-    id: '3',
-    user: { id: '3', username: 'emma_frugal', avatar: '', bio: '', email: '', total_savings: 0, total_invested: 0, followers_count: 567, following_count: 321, wallet_address: '' },
-    images: ['https://images.unsplash.com/photo-1578916171728-46686eac8d58?w=400'],
-    caption: 'Costco run complete! Saved $23.40 on this haul. The change adds up fast! #costco #savingsjourney',
-    original_price: 156.80,
-    saved_price: 133.40,
-    savings: 23.40,
-    crypto_earned: 0.0140,
-    store_name: 'Costco',
-    location: 'Denver, CO',
-    likes: 203,
-    comments: 56,
-    saves: 98,
-    is_liked: false,
-    is_saved: true,
-    created_at: new Date(Date.now() - 3600000 * 12).toISOString(),
-  },
-];
+const POST_TYPES = [
+  { value: 'purchase_intent', label: 'Purchase Intent', color: 'bg-teal' },
+  { value: 'goal_share', label: 'Goal Share', color: 'bg-purple' },
+  { value: 'receipt_share', label: 'Receipt Share', color: 'bg-coral' },
+] as const;
 
 export default function FeedPage() {
-  const { data: healthData } = useQuery({
-    queryKey: ['health'],
-    queryFn: api.health,
-    retry: false,
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [content, setContent] = useState('');
+  const [selectedType, setSelectedType] = useState<'purchase_intent' | 'goal_share' | 'receipt_share'>('receipt_share');
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['feed'],
+    queryFn: () => api.feed.list(),
   });
+
+  const createPost = useMutation({
+    mutationFn: (payload: { type: string; content: string; metadata?: Record<string, unknown> }) =>
+      api.feed.createPost(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      setContent('');
+      toast('Post shared successfully!', 'success');
+    },
+    onError: () => {
+      toast('Failed to create post. Please try again.', 'error');
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!content.trim()) return;
+    createPost.mutate({ type: selectedType, content: content.trim(), metadata: {} });
+  };
 
   return (
     <div className="max-w-xl mx-auto">
       {/* Stories Carousel */}
       <div className="bg-white border-b border-gray-100 p-4">
         <div className="flex gap-4 overflow-x-auto no-scrollbar">
-          {['alex', 'jamie', 'taylor', 'jordan', 'casey'].map((name, i) => (
+          {['alex', 'jamie', 'taylor', 'jordan', 'casey'].map((name) => (
             <div key={name} className="flex flex-col items-center gap-1.5 flex-shrink-0">
               <div className="h-16 w-16 rounded-full bg-gradient-to-br from-coral to-yellow p-0.5">
                 <div className="h-full w-full rounded-full bg-white flex items-center justify-center">
@@ -88,77 +61,129 @@ export default function FeedPage() {
         </div>
       </div>
 
-      {/* Posts */}
-      <div className="divide-y divide-gray-100">
-        {MOCK_POSTS.map((post) => (
-          <article key={post.id} className="bg-white">
-            {/* Post Header */}
-            <div className="flex items-center gap-3 p-4">
-              <div className="h-10 w-10 rounded-full bg-gradient-to-br from-coral to-teal flex items-center justify-center text-white font-semibold">
-                {post.user.username[0].toUpperCase()}
-              </div>
-              <div className="flex-1">
-                <p className="font-semibold text-sm">{post.user.username}</p>
-                <p className="text-xs text-dark/50">{post.store_name} • {post.location}</p>
-              </div>
-            </div>
-
-            {/* Post Image */}
-            <div className="relative aspect-square bg-gray-100">
-              <img
-                src={post.images[0]}
-                alt="Receipt"
-                className="w-full h-full object-cover"
-              />
-              <Badge variant="teal" className="absolute bottom-3 right-3">
-                +{formatCurrency(post.crypto_earned)} crypto
-              </Badge>
-            </div>
-
-            {/* Post Actions */}
-            <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-4">
-                <button className="flex items-center gap-1.5 text-dark hover:text-coral transition-colors">
-                  <Heart className="h-6 w-6" />
-                  <span className="text-sm font-medium">{post.likes}</span>
+      {/* Post Composer */}
+      <div className="bg-white border-b border-gray-100 p-4">
+        <form onSubmit={handleSubmit}>
+          <textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="What's on your mind?"
+            className="w-full resize-none rounded-xl bg-gray-50 p-3 text-sm text-dark placeholder-dark/40 focus:outline-none focus:ring-2 focus:ring-teal/30"
+            rows={3}
+            maxLength={500}
+          />
+          <div className="mt-2 flex items-center justify-between">
+            <div className="flex gap-2">
+              {POST_TYPES.map((type) => (
+                <button
+                  key={type.value}
+                  type="button"
+                  onClick={() => setSelectedType(type.value)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+                    selectedType === type.value
+                      ? `${type.color} text-white`
+                      : 'bg-gray-100 text-dark/60 hover:bg-gray-200'
+                  }`}
+                >
+                  {type.label}
                 </button>
-                <button className="flex items-center gap-1.5 text-dark hover:text-coral transition-colors">
-                  <MessageCircle className="h-6 w-6" />
-                  <span className="text-sm font-medium">{post.comments}</span>
-                </button>
-                <button className="text-dark hover:text-coral transition-colors">
-                  <Share2 className="h-6 w-6" />
-                </button>
-              </div>
-              <button className="text-dark hover:text-coral transition-colors">
-                <Bookmark className="h-6 w-6" />
-              </button>
+              ))}
             </div>
-
-            {/* Post Content */}
-            <div className="px-4 pb-4">
-              <p className="font-semibold text-sm mb-1">Saved {formatCurrency(post.savings)}</p>
-              <p className="text-sm text-dark/70">
-                <span className="font-semibold">{formatCurrency(post.original_price)}</span>
-                <span className="mx-1">→</span>
-                <span className="text-teal font-semibold">{formatCurrency(post.saved_price)}</span>
-              </p>
-              <p className="mt-2 text-sm text-dark/90">
-                <span className="font-semibold">{post.user.username}</span>{' '}
-                {post.caption}
-              </p>
-              <p className="mt-1 text-xs text-dark/40">{formatRelativeTime(post.created_at)}</p>
-            </div>
-          </article>
-        ))}
+            <button
+              type="submit"
+              disabled={!content.trim() || createPost.isPending}
+              className="flex items-center gap-2 rounded-full bg-teal px-4 py-2 text-sm font-medium text-white transition-all hover:bg-teal/90 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+              {createPost.isPending ? 'Sharing...' : 'Share'}
+            </button>
+          </div>
+        </form>
       </div>
 
-      {/* Backend Status */}
-      <div className="p-4 text-center text-xs text-dark/40">
-        {healthData ? (
-          <span className="text-teal">● Backend connected</span>
+      {/* Posts */}
+      <div className="divide-y divide-gray-100">
+        {isLoading ? (
+          // Skeleton loading cards
+          [1, 2, 3].map((i) => (
+            <div key={i} className="bg-white p-4">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-full skeleton" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-24 rounded skeleton" />
+                  <div className="h-3 w-32 rounded skeleton" />
+                </div>
+              </div>
+              <div className="mt-4 h-64 rounded-xl skeleton" />
+              <div className="mt-4 space-y-2">
+                <div className="h-4 w-48 rounded skeleton" />
+                <div className="h-4 w-36 rounded skeleton" />
+              </div>
+            </div>
+          ))
+        ) : error ? (
+          // Error state
+          <div className="flex flex-col items-center justify-center py-12 px-4">
+            <p className="text-sm text-coral mb-3">Failed to load feed</p>
+            <button
+              onClick={() => queryClient.invalidateQueries({ queryKey: ['feed'] })}
+              className="rounded-full bg-teal px-4 py-2 text-sm font-medium text-white hover:bg-teal/90"
+            >
+              Try Again
+            </button>
+          </div>
+        ) : data?.posts?.length === 0 ? (
+          // Empty state
+          <div className="flex flex-col items-center justify-center py-12 px-4">
+            <p className="text-sm text-dark/60">No posts yet. Be the first to share!</p>
+          </div>
         ) : (
-          <span className="text-yellow">● Running in demo mode</span>
+          data?.posts?.map((post) => (
+            <article key={post.id} className="bg-white">
+              {/* Post Header */}
+              <div className="flex items-center gap-3 p-4">
+                <div className="h-10 w-10 rounded-full bg-gradient-to-br from-coral to-teal flex items-center justify-center text-white font-semibold">
+                  {post.user?.display_name?.[0]?.toUpperCase() || '?'}
+                </div>
+                <div className="flex-1">
+                  <p className="font-semibold text-sm">{post.user?.display_name || 'Anonymous'}</p>
+                  <p className="text-xs text-dark/50">{formatRelativeTime(post.created_at)}</p>
+                </div>
+                <span className={`text-xs px-2 py-1 rounded-full font-medium ${
+                  post.type === 'purchase_intent' ? 'bg-teal/10 text-teal' :
+                  post.type === 'goal_share' ? 'bg-purple/10 text-purple' :
+                  'bg-coral/10 text-coral'
+                }`}>
+                  {post.type.replace('_', ' ')}
+                </span>
+              </div>
+
+              {/* Post Content */}
+              <div className="px-4 pb-4">
+                <p className="text-sm text-dark/90 whitespace-pre-wrap">{post.content}</p>
+              </div>
+
+              {/* Post Actions */}
+              <div className="flex items-center justify-between px-4 pb-4">
+                <div className="flex items-center gap-4">
+                  <button className="flex items-center gap-1.5 text-dark hover:text-coral transition-colors">
+                    <Heart className="h-6 w-6" />
+                    <span className="text-sm font-medium">{post.likes_count || 0}</span>
+                  </button>
+                  <button className="flex items-center gap-1.5 text-dark hover:text-coral transition-colors">
+                    <MessageCircle className="h-6 w-6" />
+                    <span className="text-sm font-medium">{post.comments_count || 0}</span>
+                  </button>
+                  <button className="text-dark hover:text-coral transition-colors">
+                    <Share2 className="h-6 w-6" />
+                  </button>
+                </div>
+                <button className="text-dark hover:text-coral transition-colors">
+                  <Bookmark className="h-6 w-6" />
+                </button>
+              </div>
+            </article>
+          ))
         )}
       </div>
     </div>
